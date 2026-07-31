@@ -86,7 +86,7 @@ class WakeBasedCrossoverTest {
                 "turbine on division border",
                 createWflop(
                     List.of(
-                        new WindProfile(12.0, 45, 1.0)
+                        new WindProfile(12.0, 315, 1.0)
                     )
                 ),
                 new Individual(List.of(0, 1, 9, 12)),   /* Parent 1 */

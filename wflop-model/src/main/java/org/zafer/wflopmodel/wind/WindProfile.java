@@ -19,7 +19,7 @@ public class WindProfile {
         @JsonProperty("probability") double probability
     ) {
         this.speed = speed;
-        this.angle = angle;
+        this.angle = (360 - angle) % 360;
         this.probability = probability;
     }
 
