@@ -94,24 +94,41 @@ public class WDGA extends AbstractMetaheuristic {
         while (newPopulation.size() < this.populationSize) {
             Individual parent1 = this.selectionStrategyImpl.select(this.population);
             Individual parent2 = this.selectionStrategyImpl.select(this.population);
-            Individual child;
+            List<Individual> offsprings;
+
             if (getRandom().nextDouble() < this.crossoverRate) {
-                child = this.crossoverStrategyImpl.crossover(parent1, parent2, getProblem());
+                offsprings = this.crossoverStrategyImpl.crossover(parent1, parent2, getProblem());
             } else {
-                child = new Individual(parent1.getList());
+                offsprings = List.of(new Individual(parent1.getList()), new Individual(parent2.getList()));
+            }
+
+            Individual offspring1 = offsprings.getFirst();
+            Individual offspring2 = offsprings.getLast();
+
+            if (getRandom().nextDouble() < this.mutationRate) {
+                if (getRandom().nextDouble() < this.smartMutationRate) {
+                    offspring1 = this.mutationStrategyImpl.mutate(offspring1, getProblem());
+                } else {
+                    offspring1 = this.randomReplacementImpl.mutate(offspring1, getProblem());
+                }
             }
 
             if (getRandom().nextDouble() < this.mutationRate) {
                 if (getRandom().nextDouble() < this.smartMutationRate) {
-                    child = this.mutationStrategyImpl.mutate(child, getProblem());
+                    offspring2 = this.mutationStrategyImpl.mutate(offspring2, getProblem());
                 } else {
-                    child = this.randomReplacementImpl.mutate(child, getProblem());
+                    offspring2 = this.randomReplacementImpl.mutate(offspring2, getProblem());
                 }
             }
 
-            double fitness = computeFitness(child);
-            child.setFitness(fitness);
-            newPopulation.add(child);
+            double fitness1 = computeFitness(offspring1);
+            offspring1.setFitness(fitness1);
+
+            double fitness2 = computeFitness(offspring2);
+            offspring1.setFitness(fitness2);
+
+            newPopulation.add(offspring1);
+            newPopulation.add(offspring2);
         }
 
         this.population = newPopulation;

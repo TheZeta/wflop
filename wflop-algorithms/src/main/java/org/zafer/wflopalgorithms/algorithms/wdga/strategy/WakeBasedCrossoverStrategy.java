@@ -28,7 +28,7 @@ public class WakeBasedCrossoverStrategy implements CrossoverStrategy {
     }
 
     @Override
-    public Individual crossover(Individual parent1, Individual parent2, WFLOP problem) {
+    public List<Individual> crossover(Individual parent1, Individual parent2, WFLOP problem) {
         List<Integer> parent1Genes = parent1.getList();
         List<Integer> parent2Genes = parent2.getList();
 
@@ -37,7 +37,8 @@ public class WakeBasedCrossoverStrategy implements CrossoverStrategy {
             this.resultantWind = calculateResultantWind(problem);
         }
 
-        Set<Integer> childGenes = new HashSet<>();
+        Set<Integer> offspring1 = new HashSet<>();
+        Set<Integer> offspring2 = new HashSet<>();
 
         // Find center point (e.g., for size 4, center is 1.5; for size 5, center is 2.0)
         double center = (problem.getDimension() - 1) / 2.0;
@@ -55,24 +56,54 @@ public class WakeBasedCrossoverStrategy implements CrossoverStrategy {
             // Check which side of the center-point line the cell falls on
             double side = (x - center) * dy - (y - center) * dx;
 
+            // Constructing offspring 1
             if (side < 1e-6) {
-                if (parent1Genes.contains(i)) childGenes.add(i);
+                if (parent1Genes.contains(i)) {
+                    offspring1.add(i);
+                }
             } else {
-                if (parent2Genes.contains(i)) childGenes.add(i);
+                if (parent2Genes.contains(i)) {
+                    offspring1.add(i);
+                }
+            }
+
+            // Constructing offspring 2
+            if (side < 1e-6) {
+                if (parent2Genes.contains(i)) {
+                    offspring2.add(i);
+                }
+            } else {
+                if (parent1Genes.contains(i)) {
+                    offspring2.add(i);
+                }
             }
         }
 
         // Repair if necessary
         int targetTurbines = problem.getNumberOfTurbines();
-        if (childGenes.size() < targetTurbines) {
+
+        // Check and repair offspring 1
+        if (offspring1.size() < targetTurbines) {
             // Add turbines to reach target count
-            addRandomTurbines(childGenes, targetTurbines, problem);
-        } else if (childGenes.size() > targetTurbines) {
+            addRandomTurbines(offspring1, targetTurbines, problem);
+        } else if (offspring1.size() > targetTurbines) {
             // Remove excess turbines randomly
-            removeRandomTurbines(childGenes, targetTurbines);
+            removeRandomTurbines(offspring1, targetTurbines);
         }
 
-        return new Individual(new ArrayList<>(childGenes));
+        // Check and repair offspring 2
+        if (offspring2.size() < targetTurbines) {
+            // Add turbines to reach target count
+            addRandomTurbines(offspring2, targetTurbines, problem);
+        } else if (offspring2.size() > targetTurbines) {
+            // Remove excess turbines randomly
+            removeRandomTurbines(offspring2, targetTurbines);
+        }
+
+        return List.of(
+            new Individual(new ArrayList<>(offspring1)),
+            new Individual(new ArrayList<>(offspring2))
+        );
     }
 
     /**

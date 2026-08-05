@@ -1,5 +1,7 @@
 package org.zafer.wflopalgorithms.common.ga.strategy;
 
+import java.util.List;
+
 import org.zafer.wflopalgorithms.common.ga.solution.Individual;
 import org.zafer.wflopmodel.problem.WFLOP;
 
@@ -17,5 +19,5 @@ public interface CrossoverStrategy {
      * @param problem The WFLOP problem instance
      * @return The offspring individual
      */
-    Individual crossover(Individual parent1, Individual parent2, WFLOP problem);
+    List<Individual> crossover(Individual parent1, Individual parent2, WFLOP problem);
 }

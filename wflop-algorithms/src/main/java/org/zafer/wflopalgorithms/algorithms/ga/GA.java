@@ -12,13 +12,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 import org.zafer.wflopalgorithms.common.AbstractMetaheuristic;
 import org.zafer.wflopalgorithms.common.ga.solution.Individual;
-import org.zafer.wflopalgorithms.common.ga.strategy.CrossoverStrategy;
-import org.zafer.wflopalgorithms.common.ga.strategy.MutationStrategy;
-import org.zafer.wflopalgorithms.common.ga.strategy.RandomReplacementMutation;
-import org.zafer.wflopalgorithms.common.ga.strategy.SelectionStrategy;
-import org.zafer.wflopalgorithms.common.ga.strategy.SinglePointCrossover;
-import org.zafer.wflopalgorithms.common.ga.strategy.SwapMutation;
-import org.zafer.wflopalgorithms.common.ga.strategy.TournamentSelection;
+import org.zafer.wflopalgorithms.common.ga.strategy.*;
 import org.zafer.wflopcore.power.PowerCalculator;
 import org.zafer.wflopcore.wake.DefaultWakeModelProvider;
 import org.zafer.wflopcore.wake.WakeOptimization;
@@ -92,20 +86,33 @@ public class GA extends AbstractMetaheuristic {
         while (newPopulation.size() < this.populationSize) {
             Individual parent1 = this.selectionStrategyImpl.select(this.population);
             Individual parent2 = this.selectionStrategyImpl.select(this.population);
-            Individual child;
+            List<Individual> offsprings;
+
             if (getRandom().nextDouble() < this.crossoverRate) {
-                child = this.crossoverStrategyImpl.crossover(parent1, parent2, getProblem());
+                offsprings = this.crossoverStrategyImpl.crossover(parent1, parent2, getProblem());
             } else {
-                child = new Individual(parent1.getList());
+                offsprings = List.of(new Individual(parent1.getList()), new Individual(parent2.getList()));
+            }
+
+            Individual offspring1 = offsprings.getFirst();
+            Individual offspring2 = offsprings.getLast();
+
+            if (getRandom().nextDouble() < this.mutationRate) {
+                offspring1 = this.mutationStrategyImpl.mutate(offspring1, getProblem());
             }
 
             if (getRandom().nextDouble() < this.mutationRate) {
-                child = this.mutationStrategyImpl.mutate(child, getProblem());
+                offspring2 = this.mutationStrategyImpl.mutate(offspring2, getProblem());
             }
 
-            double fitness = computeFitness(child);
-            child.setFitness(fitness);
-            newPopulation.add(child);
+            double fitness1 = computeFitness(offspring1);
+            offspring1.setFitness(fitness1);
+
+            double fitness2 = computeFitness(offspring2);
+            offspring1.setFitness(fitness2);
+
+            newPopulation.add(offspring1);
+            newPopulation.add(offspring2);
         }
 
         this.population = newPopulation;
@@ -165,9 +172,9 @@ public class GA extends AbstractMetaheuristic {
         long seed = getRandom().nextLong();
         return switch (crossoverStrategy.toLowerCase()) {
             case "singlepoint", "single-point", "single_point" ->
-                    new SinglePointCrossover(seed);
+                    new SetBasedCrossoverStrategy(seed);
             default ->
-                    new SinglePointCrossover(seed);
+                    new SetBasedCrossoverStrategy(seed);
         };
     }
 
