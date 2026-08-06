@@ -27,7 +27,8 @@ public class WakeBasedMutationBenchmark {
         "NONE",
         "DISTANCE_MATRIX",
         "INTERSECTION_MATRIX",
-        "BOTH"
+        "SINGLE_WAKE_INCREMENT_MATRIX",
+        "ALL"
     })
     public WakeOptimization optimization;
 

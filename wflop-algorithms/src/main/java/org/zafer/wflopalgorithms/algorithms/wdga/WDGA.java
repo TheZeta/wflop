@@ -70,7 +70,7 @@ public class WDGA extends AbstractMetaheuristic {
         return new PowerCalculator(
             getProblem(),
             new DefaultWakeModelProvider(),
-            WakeOptimization.BOTH
+            WakeOptimization.ALL
         );
     }
 

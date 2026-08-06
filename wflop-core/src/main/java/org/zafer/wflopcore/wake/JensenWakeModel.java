@@ -13,10 +13,12 @@ public class JensenWakeModel implements WakeModel {
     // 2. Optimization Toggles
     private final boolean useDistanceMatrix;
     private final boolean useIntersectedAreaMatrix;
+    private final boolean useSingleWakeIncrementMatrix;
 
-    // 3. Cached Data Structures
-    private final double[][][][] distanceMatrix;
-    private final double[][][] intersectedAreaMatrix;
+    // 3. Cached Data Structures (ALL 1D Primitive Arrays)
+    private final double[] distanceMatrix;
+    private final double[] intersectedAreaMatrix;
+    private final double[] singleWakeIncrementMatrix;
 
     // 4. Model Constants (Physical Parameters)
     private final double rotorRadius;
@@ -27,16 +29,24 @@ public class JensenWakeModel implements WakeModel {
     // 5. Dimensionality and Grid
     private final int dimension;
     private final double gridWidth;
+    private final int angleCount;
+    private final int cellCount;
 
-    // 6. Implementation Constants (Index Helpers)
-    private static final int indX = 0;
-    private static final int indY = 1;
+    // 6. Pre-calculated Strides for 1D Flattening
+    // Layout: [turbine][angle][upwind]
+    private final int strideMatrix_Angle;   // cellCount
+    private final int strideMatrix_Turbine; // angleCount * cellCount
+
+    // Layout: [turbine][angle][upwind][X/Y]
+    private final int strideDist_Angle;   // cellCount * 2
+    private final int strideDist_Turbine; // angleCount * cellCount * 2
 
     public JensenWakeModel(WFLOP wflop, WakeOptimization optimization) {
         this.wflop = wflop;
 
         this.useDistanceMatrix = optimization.useDistanceMatrix();
         this.useIntersectedAreaMatrix = optimization.useIntersectionMatrix();
+        this.useSingleWakeIncrementMatrix = optimization.useSingleWakeIncrementMatrix();
 
         this.rotorRadius = wflop.getRotorRadius();
         this.turbineSurfaceArea = Math.PI * rotorRadius * rotorRadius;
@@ -46,78 +56,172 @@ public class JensenWakeModel implements WakeModel {
         this.dimension = wflop.getDimension();
         this.gridWidth = wflop.getGridWidth();
 
+        this.cellCount = wflop.getCellCount();
+        this.angleCount = WindProfile.getAngleCount();
+
+        // 1. Compute Permuted Strides (upwind is inner/contiguous)
+        this.strideMatrix_Angle = cellCount;
+        this.strideMatrix_Turbine = angleCount * cellCount;
+
+        this.strideDist_Angle = cellCount * 2;
+        this.strideDist_Turbine = angleCount * cellCount * 2;
+
+        // 2. Initialize 1D Precomputed Caches
         this.distanceMatrix = useDistanceMatrix
-                ? initializeDistanceMatrix()
-                : null;
+            ? initializeDistanceMatrix()
+            : null;
 
         this.intersectedAreaMatrix = useIntersectedAreaMatrix
-                ? initializeIntersectedAreaMatrix()
-                : null;
+            ? initializeIntersectedAreaMatrix()
+            : null;
+
+        this.singleWakeIncrementMatrix = useSingleWakeIncrementMatrix
+            ? initializeSingleWakeIncrementMatrix()
+            : null;
     }
 
     public double calculateEffectiveSpeed(
-            int turbine,
-            List<Integer> turbines,
-            WindProfile windProfile
+        int turbine,
+        List<Integer> turbines,
+        WindProfile windProfile
     ) {
-        int angle = windProfile.getAngle();
         double baseSpeed = windProfile.getSpeed();
+        int windIdx = windProfile.getIndex();
+        int angle = windProfile.getAngle();
+
+        // Hoist base offsets for (turbine, windIdx) outside the loop
+        int baseOffsetMatrix = (turbine * strideMatrix_Turbine) + (windIdx * strideMatrix_Angle);
+        int baseOffsetDist = (turbine * strideDist_Turbine) + (windIdx * strideDist_Angle);
 
         double sum = 0;
-        for (int upwind : turbines) {
-            double[] rotated = useDistanceMatrix && distanceMatrix != null
-                    ? distanceMatrix[turbine][upwind][windProfile.getIndex()]
-                    : computeRotatedDistance(turbine, upwind, angle);
+        int turbineCount = turbines.size();
 
-            if (rotated[indY] <= 0) continue;
+        for (int i = 0; i < turbineCount; i++) {
+            int upwind = turbines.get(i);
+            double increment;
 
-            double single = calculateSingleWakeSpeed(rotated[indY], baseSpeed);
-            double overlap = useIntersectedAreaMatrix && intersectedAreaMatrix != null
-                    ? intersectedAreaMatrix[turbine][upwind][windProfile.getIndex()]
-                    : computeIntersectedArea(rotated[indX], rotated[indY]);
+            if (useSingleWakeIncrementMatrix && singleWakeIncrementMatrix != null) {
+                // Fetch directly from 1D precomputed increment matrix
+                int index = baseOffsetMatrix + upwind;
+                increment = singleWakeIncrementMatrix[index];
+            } else {
+                // Evaluate distances (Cache vs On-the-fly)
+                double rotatedX, rotatedY;
+                if (useDistanceMatrix && distanceMatrix != null) {
+                    int distIdx = baseOffsetDist + (upwind * 2);
+                    rotatedX = distanceMatrix[distIdx];     // indX
+                    rotatedY = distanceMatrix[distIdx + 1]; // indY
+                } else {
+                    double[] dist = computeRotatedDistance(turbine, upwind, angle);
+                    rotatedX = dist[0];
+                    rotatedY = dist[1];
+                }
 
-            double ratio = 1 - single / baseSpeed;
-            sum += ratio * ratio * (overlap * inverseTurbineSurfaceArea);
+                if (rotatedY <= 0) continue;
+
+                // Evaluate intersected area (Cache vs On-the-fly)
+                double overlap;
+                if (useIntersectedAreaMatrix && intersectedAreaMatrix != null) {
+                    int areaIdx = baseOffsetMatrix + upwind;
+                    overlap = intersectedAreaMatrix[areaIdx];
+                } else {
+                    overlap = computeIntersectedArea(rotatedX, rotatedY);
+                }
+
+                double single = calculateSingleWakeSpeed(rotatedY, baseSpeed);
+                double ratio = 1.0 - single / baseSpeed;
+                increment = ratio * ratio * (overlap * inverseTurbineSurfaceArea);
+            }
+
+            sum += increment;
         }
 
         if (sum == 0) return baseSpeed;
 
-        return baseSpeed * (1 - Math.sqrt(sum));
+        return baseSpeed * (1.0 - Math.sqrt(sum));
     }
 
     private double calculateSingleWakeSpeed(double yDist, double baseSpeed) {
         double wakeRadius = rotorRadius + entrainmentConstant * yDist;
         double ratio = rotorRadius / wakeRadius;
-        return baseSpeed * (1 - ratio * ratio * 2 / 3);
+        return baseSpeed * (1.0 - ratio * ratio * 2.0 / 3.0);
     }
 
-    private double[][][][] initializeDistanceMatrix() {
+    private double[] initializeDistanceMatrix() {
         List<WindProfile> windProfiles = wflop.getWindProfiles();
-        final int angleCount = WindProfile.getAngleCount();
-        int cellCount = wflop.getCellCount();
-        double[][][][] matrix = new double[cellCount][cellCount][angleCount][2];
-        for (int i = 0; i < cellCount; i++) {
-            for (int j = 0; j < cellCount; j++) {
-                for (WindProfile windProfile : windProfiles) {
-                    matrix[i][j][windProfile.getIndex()] = computeRotatedDistance(i, j, windProfile.getAngle());
+        double[] matrix = new double[cellCount * angleCount * cellCount * 2];
+
+        for (int i = 0; i < cellCount; i++) {              // turbine
+            int iOffset = i * strideDist_Turbine;
+            for (WindProfile windProfile : windProfiles) { // angle
+                int kOffset = iOffset + (windProfile.getIndex() * strideDist_Angle);
+                for (int j = 0; j < cellCount; j++) {     // upwind (contiguous storage)
+                    double[] distances = computeRotatedDistance(i, j, windProfile.getAngle());
+                    int idx = kOffset + (j * 2);
+
+                    matrix[idx]     = distances[0]; // X coordinate
+                    matrix[idx + 1] = distances[1]; // Y coordinate
                 }
             }
         }
         return matrix;
     }
 
-    private double[][][] initializeIntersectedAreaMatrix() {
+    private double[] initializeIntersectedAreaMatrix() {
         List<WindProfile> windProfiles = wflop.getWindProfiles();
-        final int angleCount = WindProfile.getAngleCount();
-        int cellCount = wflop.getCellCount();
-        double[][][] matrix = new double[cellCount][cellCount][angleCount];
-        for (int i = 0; i < cellCount; i++) {
-            for (int j = 0; j < cellCount; j++) {
-                for (WindProfile windProfile : windProfiles) {
-                    double[] dist = useDistanceMatrix && distanceMatrix != null
-                            ? distanceMatrix[i][j][windProfile.getIndex()]
-                            : computeRotatedDistance(i, j, windProfile.getAngle());
-                    matrix[i][j][windProfile.getIndex()] = computeIntersectedArea(dist[indX], dist[indY]);
+        double[] matrix = new double[cellCount * angleCount * cellCount];
+
+        for (int i = 0; i < cellCount; i++) {              // turbine
+            int iOffset = i * strideMatrix_Turbine;
+            for (WindProfile windProfile : windProfiles) { // angle
+                int kOffset = iOffset + (windProfile.getIndex() * strideMatrix_Angle);
+                for (int j = 0; j < cellCount; j++) {     // upwind (contiguous storage)
+                    double[] dist = computeRotatedDistance(i, j, windProfile.getAngle());
+                    matrix[kOffset + j] = computeIntersectedArea(dist[0], dist[1]);
+                }
+            }
+        }
+        return matrix;
+    }
+
+    private double[] initializeSingleWakeIncrementMatrix() {
+        List<WindProfile> windProfiles = wflop.getWindProfiles();
+        double[] matrix = new double[cellCount * angleCount * cellCount];
+
+        for (int i = 0; i < cellCount; i++) {              // turbine
+            int iOffset = i * strideMatrix_Turbine;
+            for (WindProfile windProfile : windProfiles) { // angle
+                int kOffset = iOffset + (windProfile.getIndex() * strideMatrix_Angle);
+                double baseSpeed = windProfile.getSpeed();
+                int angle = windProfile.getAngle();
+
+                for (int j = 0; j < cellCount; j++) {     // upwind (contiguous storage)
+                    double rotatedX, rotatedY;
+                    if (useDistanceMatrix && distanceMatrix != null) {
+                        int distIdx = (i * strideDist_Turbine) + (windProfile.getIndex() * strideDist_Angle) + (j * 2);
+                        rotatedX = distanceMatrix[distIdx];
+                        rotatedY = distanceMatrix[distIdx + 1];
+                    } else {
+                        double[] dist = computeRotatedDistance(i, j, angle);
+                        rotatedX = dist[0];
+                        rotatedY = dist[1];
+                    }
+
+                    if (rotatedY <= 0) {
+                        matrix[kOffset + j] = 0.0;
+                        continue;
+                    }
+
+                    double overlap;
+                    if (useIntersectedAreaMatrix && intersectedAreaMatrix != null) {
+                        overlap = intersectedAreaMatrix[kOffset + j];
+                    } else {
+                        overlap = computeIntersectedArea(rotatedX, rotatedY);
+                    }
+
+                    double single = calculateSingleWakeSpeed(rotatedY, baseSpeed);
+                    double ratio = 1.0 - single / baseSpeed;
+                    matrix[kOffset + j] = ratio * ratio * (overlap * inverseTurbineSurfaceArea);
                 }
             }
         }
@@ -138,8 +242,8 @@ public class JensenWakeModel implements WakeModel {
         double sin = Math.sin(rad);
 
         return new double[]{
-                dx * cos - dy * sin,
-                dx * sin + dy * cos
+            dx * cos - dy * sin,
+            dx * sin + dy * cos
         };
     }
 

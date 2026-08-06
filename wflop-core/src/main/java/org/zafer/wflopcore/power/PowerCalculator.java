@@ -17,7 +17,7 @@ public class PowerCalculator {
         this(
                 wflop,
                 new DefaultWakeModelProvider(),
-                WakeOptimization.BOTH,
+                WakeOptimization.ALL,
                 new DefaultPowerModelProvider()
         );
     }
@@ -29,7 +29,7 @@ public class PowerCalculator {
         this(
                 wflop,
                 wakeModelProvider,
-                WakeOptimization.BOTH,
+                WakeOptimization.ALL,
                 new DefaultPowerModelProvider()
         );
     }

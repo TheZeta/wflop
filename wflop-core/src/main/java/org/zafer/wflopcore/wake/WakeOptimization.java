@@ -5,13 +5,18 @@ public enum WakeOptimization {
     NONE,
     DISTANCE_MATRIX,
     INTERSECTION_MATRIX,
-    BOTH;
+    SINGLE_WAKE_INCREMENT_MATRIX,
+    ALL;
 
     public boolean useDistanceMatrix() {
-        return this == DISTANCE_MATRIX || this == BOTH;
+        return this == DISTANCE_MATRIX || this == ALL;
     }
 
     public boolean useIntersectionMatrix() {
-        return this == INTERSECTION_MATRIX || this == BOTH;
+        return this == INTERSECTION_MATRIX || this == ALL;
+    }
+
+    public boolean useSingleWakeIncrementMatrix() {
+        return this == SINGLE_WAKE_INCREMENT_MATRIX || this == ALL;
     }
 }
