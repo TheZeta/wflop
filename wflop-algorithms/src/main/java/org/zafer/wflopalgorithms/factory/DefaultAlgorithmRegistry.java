@@ -6,6 +6,7 @@ import java.util.Map;
 import org.zafer.wflopalgorithms.algorithms.de.DE;
 import org.zafer.wflopalgorithms.algorithms.fode.FODE;
 import org.zafer.wflopalgorithms.algorithms.ga.GA;
+import org.zafer.wflopalgorithms.algorithms.ho.HO;
 import org.zafer.wflopalgorithms.algorithms.lshade.LSHADE;
 import org.zafer.wflopalgorithms.algorithms.sa.SA;
 import org.zafer.wflopalgorithms.algorithms.wdga.WDGA;
@@ -24,6 +25,7 @@ public class DefaultAlgorithmRegistry implements AlgorithmRegistry {
         register("DE", DE.class);
         register("LSHADE", LSHADE.class);
         register("FODE", FODE.class);
+        register("HO", HO.class);
     }
 
     private void register(String algorithmName, Class<? extends Metaheuristic> algorithmClass) {
